@@ -25,7 +25,6 @@ type EBPFManager struct {
 	attached    bool
 }
 
-// Load the eBPF program and prepare collection
 func (m *EBPFManager) Load() error {
 	if err := rlimit.RemoveMemlock(); err != nil {
 		return fmt.Errorf("failed to remove memlock: %w", err)
@@ -45,7 +44,6 @@ func (m *EBPFManager) Load() error {
 	return nil
 }
 
-// Update blocked port in map
 func (m *EBPFManager) UpdateBlockedPort(port uint16) error {
 	if m.coll == nil {
 		return fmt.Errorf("collection not loaded")
@@ -56,10 +54,10 @@ func (m *EBPFManager) UpdateBlockedPort(port uint16) error {
 		return fmt.Errorf("blocked_port_map not found")
 	}
 	key := uint32(0)
+
 	return blockedPortMap.Update(key, port, ebpf.UpdateAny)
 }
 
-// Attach the loaded program to a given interface
 func (m *EBPFManager) AttachToInterface(ifaceName string) error {
 	if m.coll == nil {
 		return fmt.Errorf("collection not loaded")
@@ -69,7 +67,6 @@ func (m *EBPFManager) AttachToInterface(ifaceName string) error {
 		return fmt.Errorf("finding interface %s: %w", ifaceName, err)
 	}
 
-	// Find XDP program (assuming exactly one XDP program)
 	var xdpProg *ebpf.Program
 	for _, p := range m.coll.Programs {
 		if p.Type() == ebpf.XDP {
@@ -95,7 +92,6 @@ func (m *EBPFManager) AttachToInterface(ifaceName string) error {
 	return nil
 }
 
-// Detach program and cleanup
 func (m *EBPFManager) Detach() error {
 	if m.link != nil {
 		if err := m.link.Close(); err != nil {
@@ -110,7 +106,6 @@ func (m *EBPFManager) Detach() error {
 	return nil
 }
 
-// Bubble Tea model
 type model struct {
 	manager    *EBPFManager
 	inputMode  bool
@@ -131,11 +126,9 @@ func initialModel() model {
 
 func (m model) Init() tea.Cmd {
 	return func() tea.Msg {
-		// Load eBPF collection initially
 		if err := m.manager.Load(); err != nil {
 			return errMsg{err}
 		}
-		// Default attach to "lo"
 		if err := m.manager.AttachToInterface("lo"); err != nil {
 			return errMsg{err}
 		}
@@ -148,7 +141,6 @@ type errMsg struct{ err error }
 
 func (e errMsg) Error() string { return e.err.Error() }
 
-// Update manages key presses and logic
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 
@@ -156,20 +148,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.inputMode {
 			switch msg.String() {
 			case "enter":
-				// Parse input value as port
 				val := strings.TrimSpace(m.inputValue)
 				p, err := strconv.ParseUint(val, 10, 16)
 				if err != nil || p == 0 {
-					m.errMsg = "Invalid port. Enter number 1-65535"
+					m.errMsg = "Invalid port."
 					m.inputValue = ""
 					return m, nil
 				}
 				port := uint16(p)
-				// Update map & list
 				if err := m.manager.UpdateBlockedPort(port); err != nil {
-					m.errMsg = fmt.Sprintf("Failed to update port: %s", err)
+					m.errMsg = fmt.Sprintf("Could not update port: %s", err)
 					return m, nil
 				}
+
 				m.ports = append(m.ports, port)
 				m.errMsg = ""
 				m.inputValue = ""
@@ -178,7 +169,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 
 			case "esc":
-				// Cancel input mode
 				m.inputMode = false
 				m.inputValue = ""
 				m.errMsg = ""
@@ -198,16 +188,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		// Normal mode keybindings
 		switch msg.String() {
 		case "a":
 			m.inputMode = true
 			m.errMsg = ""
 			m.inputValue = ""
 			return m, nil
+
 		case "q", "ctrl+c":
 			m.quitting = true
 			return m, tea.Quit
+
 		case "d":
 			if m.manager.attached {
 				m.manager.Detach()
@@ -225,7 +216,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// View renders the UI
 func (m model) View() string {
 	if m.quitting {
 		return "Bye!\n"
@@ -240,7 +230,7 @@ func (m model) View() string {
 		b.WriteString("No blocked ports.\n")
 	} else {
 		b.WriteString("Blocked Port:\n")
-        b.WriteString(fmt.Sprintf(" %d\n", m.ports[len(m.ports)-1]))
+		b.WriteString(fmt.Sprintf(" %d\n", m.ports[len(m.ports)-1]))
 	}
 
 	b.WriteString("\nCommands:\n")
@@ -268,7 +258,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Attach Ctrl+C signal handler to cleanup eBPF on exit
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
 	go func() {
